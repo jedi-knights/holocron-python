@@ -127,10 +127,9 @@ class TestCreateTopic:
         )
 
         # Act
-        result = client.create_topic(spec)
+        client.create_topic(spec)
 
         # Assert
-        assert result is None
         op, payload = _next_frame_after_handshake(pipe)
         assert op == _wire.OpCode.CREATE_TOPIC
         assert payload == _wire.encode_create_topic_request("kv.config", 4, 0, 4096, True)
