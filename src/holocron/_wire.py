@@ -267,7 +267,22 @@ def encode_handshake_request(
     version: int, credential_kind: CredentialKind, credential: bytes
 ) -> bytes:
     """Encode a HandshakeRequest: `[u8 version][u8 kind][bytes credential]`."""
+    assert 0 <= version <= 0xFF, f"version must fit u8: {version}"
     return bytes([version, credential_kind]) + encode_bytes(credential)
+
+
+def decode_handshake_request(body: bytes) -> tuple[int, CredentialKind, bytes]:
+    """Decode a HandshakeRequest body.
+
+    Returns:
+        A tuple of ``(version, credential_kind, credential)``.
+    """
+    if len(body) < 2:
+        raise WireFormatError("short HandshakeRequest")
+    version = body[0]
+    kind = CredentialKind(body[1])
+    credential, _ = decode_bytes(body[2:])
+    return version, kind, credential
 
 
 def decode_handshake_response(body: bytes) -> int:
@@ -282,6 +297,18 @@ def encode_metadata_request(topic: str) -> bytes:
     return encode_string(topic)
 
 
+def decode_metadata_request(body: bytes) -> str:
+    """Decode a MetadataRequest body. Returns the topic name."""
+    topic, _ = decode_string(body)
+    return topic
+
+
+def encode_metadata_response(partition_count: int) -> bytes:
+    """Encode a MetadataResponse body: `[u32 partition_count]`."""
+    assert partition_count >= 0, f"partition_count must be non-negative: {partition_count}"
+    return partition_count.to_bytes(4, "big")
+
+
 def decode_metadata_response(body: bytes) -> int:
     """Decode a MetadataResponse body. Returns the partition count."""
     if len(body) < 4:
@@ -294,8 +321,148 @@ def encode_produce_request(topic: str, partition: int, record: Record) -> bytes:
     return encode_string(topic) + partition.to_bytes(4, "big", signed=True) + encode_record(record)
 
 
+def decode_produce_request(body: bytes) -> tuple[str, int, Record]:
+    """Decode a ProduceRequest body.
+
+    Returns:
+        A tuple of ``(topic, partition, record)``.
+    """
+    topic, consumed = decode_string(body)
+    pos = consumed
+    if len(body) - pos < 4:
+        raise WireFormatError("short ProduceRequest: missing partition")
+    partition = int.from_bytes(body[pos : pos + 4], "big", signed=True)
+    pos += 4
+    record, _ = decode_record(body[pos:])
+    return topic, partition, record
+
+
+def encode_produce_response(offset: int) -> bytes:
+    """Encode a ProduceResponse body: `[i64 offset]`."""
+    return offset.to_bytes(8, "big", signed=True)
+
+
 def decode_produce_response(body: bytes) -> int:
     """Decode a ProduceResponse body. Returns the broker-assigned offset."""
     if len(body) < 8:
         raise WireFormatError("short ProduceResponse")
+    return int.from_bytes(body[:8], "big", signed=True)
+
+
+def encode_fetch_request(
+    topic: str,
+    partition: int,
+    from_offset: int,
+    max_records: int,
+    max_wait_ms: int,
+    accept_codec: int,
+) -> bytes:
+    """Encode a FetchRequest body.
+
+    Layout: ``[topic][u32 partition][i64 from_offset][u32 max_records]
+    [u32 max_wait_ms][u8 accept_codec]``.
+    """
+    assert max_records >= 0, f"max_records must be non-negative: {max_records}"
+    assert max_wait_ms >= 0, f"max_wait_ms must be non-negative: {max_wait_ms}"
+    assert 0 <= accept_codec <= 0xFF, f"accept_codec must fit u8: {accept_codec}"
+    return (
+        encode_string(topic)
+        + partition.to_bytes(4, "big", signed=True)
+        + from_offset.to_bytes(8, "big", signed=True)
+        + max_records.to_bytes(4, "big")
+        + max_wait_ms.to_bytes(4, "big")
+        + bytes([accept_codec])
+    )
+
+
+def decode_fetch_request(body: bytes) -> tuple[str, int, int, int, int, int]:
+    """Decode a FetchRequest body.
+
+    Returns:
+        A tuple of ``(topic, partition, from_offset, max_records,
+        max_wait_ms, accept_codec)``.
+    """
+    topic, consumed = decode_string(body)
+    pos = consumed
+    if len(body) - pos < 4 + 8 + 4 + 4 + 1:
+        raise WireFormatError("short FetchRequest")
+    partition = int.from_bytes(body[pos : pos + 4], "big", signed=True)
+    pos += 4
+    from_offset = int.from_bytes(body[pos : pos + 8], "big", signed=True)
+    pos += 8
+    max_records = int.from_bytes(body[pos : pos + 4], "big")
+    pos += 4
+    max_wait_ms = int.from_bytes(body[pos : pos + 4], "big")
+    pos += 4
+    accept_codec = body[pos]
+    return topic, partition, from_offset, max_records, max_wait_ms, accept_codec
+
+
+def encode_create_topic_request(
+    name: str,
+    partition_count: int,
+    retention_ms: int,
+    segment_bytes: int,
+    compacted: bool,
+) -> bytes:
+    """Encode a CreateTopicRequest body.
+
+    Layout: ``[name][u32 partition_count][i64 retention_ms]
+    [i64 segment_bytes][u8 compacted]``.
+    """
+    assert partition_count >= 0, f"partition_count must be non-negative: {partition_count}"
+    return (
+        encode_string(name)
+        + partition_count.to_bytes(4, "big")
+        + retention_ms.to_bytes(8, "big", signed=True)
+        + segment_bytes.to_bytes(8, "big", signed=True)
+        + bytes([1 if compacted else 0])
+    )
+
+
+def decode_create_topic_request(body: bytes) -> tuple[str, int, int, int, bool]:
+    """Decode a CreateTopicRequest body.
+
+    Returns:
+        A tuple of ``(name, partition_count, retention_ms, segment_bytes,
+        compacted)``.
+    """
+    name, consumed = decode_string(body)
+    pos = consumed
+    if len(body) - pos < 4 + 8 + 8 + 1:
+        raise WireFormatError("short CreateTopicRequest")
+    partition_count = int.from_bytes(body[pos : pos + 4], "big")
+    pos += 4
+    retention_ms = int.from_bytes(body[pos : pos + 8], "big", signed=True)
+    pos += 8
+    segment_bytes = int.from_bytes(body[pos : pos + 8], "big", signed=True)
+    pos += 8
+    compacted = body[pos] != 0
+    return name, partition_count, retention_ms, segment_bytes, compacted
+
+
+def encode_high_water_request(topic: str, partition: int) -> bytes:
+    """Encode a HighWaterRequest body: `[topic][u32 partition]`."""
+    return encode_string(topic) + partition.to_bytes(4, "big", signed=True)
+
+
+def decode_high_water_request(body: bytes) -> tuple[str, int]:
+    """Decode a HighWaterRequest body. Returns ``(topic, partition)``."""
+    topic, consumed = decode_string(body)
+    pos = consumed
+    if len(body) - pos < 4:
+        raise WireFormatError("short HighWaterRequest: missing partition")
+    partition = int.from_bytes(body[pos : pos + 4], "big", signed=True)
+    return topic, partition
+
+
+def encode_high_water_response(high_water: int) -> bytes:
+    """Encode a HighWaterResponse body: `[i64 high_water]`."""
+    return high_water.to_bytes(8, "big", signed=True)
+
+
+def decode_high_water_response(body: bytes) -> int:
+    """Decode a HighWaterResponse body. Returns the high-water offset."""
+    if len(body) < 8:
+        raise WireFormatError("short HighWaterResponse")
     return int.from_bytes(body[:8], "big", signed=True)
