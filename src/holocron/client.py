@@ -126,10 +126,17 @@ class Client:
     def publish(self, partition: PartitionRef, record: Record) -> int:
         """Append ``record`` to ``partition``; return the broker-assigned offset.
 
+        Rejects records whose header keys start with ``holocron.`` —
+        that prefix is reserved for broker-internal metadata, per
+        wire-v1.md §Reserved header keys.
+
         Raises:
+            ValueError: If any header key uses the reserved ``holocron.``
+                prefix.
             ProtocolError: subclass matching the broker's non-OK status
                 (e.g. ``UnknownTopicError``, ``InvalidPartitionError``).
         """
+        _reject_reserved_headers(record)
         return self._transport.publish(partition.topic, partition.index, record)
 
     def fetch(
@@ -216,3 +223,21 @@ class Client:
         tb: TracebackType | None,
     ) -> None:
         self.close()
+
+
+_RESERVED_HEADER_PREFIX = "holocron."
+
+
+def _reject_reserved_headers(record: Record) -> None:
+    """Raise ``ValueError`` if any header key uses the reserved prefix.
+
+    The ``holocron.*`` prefix is reserved for broker-internal metadata,
+    per wire-v1.md §Reserved header keys. Clients must not stamp these
+    on outbound records — the broker interprets them.
+    """
+    for header in record.headers:
+        if header.key.startswith(_RESERVED_HEADER_PREFIX):
+            raise ValueError(
+                f"header key {header.key!r} uses the reserved "
+                f"{_RESERVED_HEADER_PREFIX!r} prefix — this is for broker use"
+            )
