@@ -8,6 +8,7 @@ over a TCP socket.
 from __future__ import annotations
 
 import socket
+import ssl
 import threading
 from collections.abc import Callable
 from types import TracebackType
@@ -80,10 +81,20 @@ class TcpTransport:
         timeout: float = 5.0,
         credential_kind: _wire.CredentialKind = _wire.CredentialKind.NONE,
         credential: bytes = b"",
+        tls: ssl.SSLContext | None = None,
     ) -> Self:
-        """Open a TCP connection to `address` (`host:port`) and handshake."""
+        """Open a TCP connection to `address` (`host:port`) and handshake.
+
+        If ``tls`` is supplied the raw socket is wrapped via
+        ``tls.wrap_socket(..., server_hostname=host)`` before the
+        handshake frame is sent; the wire format inside the tunnel is
+        unchanged.
+        """
         host, port_str = _split_address(address)
-        sock = socket.create_connection((host, int(port_str)), timeout=timeout)
+        raw_sock = socket.create_connection((host, int(port_str)), timeout=timeout)
+        sock: socket.socket | ssl.SSLSocket = (
+            tls.wrap_socket(raw_sock, server_hostname=host) if tls is not None else raw_sock
+        )
         stream = cast(_wire.Stream, sock.makefile("rwb"))
 
         def _close() -> None:

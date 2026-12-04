@@ -12,6 +12,7 @@ underlying transport.
 
 from __future__ import annotations
 
+import ssl
 from collections.abc import Generator
 from dataclasses import dataclass
 from types import TracebackType
@@ -77,6 +78,7 @@ class Client:
         *,
         api_key: str | None = None,
         jwt: bytes | None = None,
+        tls: ssl.SSLContext | None = None,
         timeout: float = 5.0,
     ) -> Self:
         """Open a connection to the broker and complete the v1 handshake.
@@ -87,6 +89,10 @@ class Client:
                 ``jwt``. Encoded as UTF-8 bytes on the wire.
             jwt: Optional JWT credential (raw bytes). Mutually exclusive
                 with ``api_key``.
+            tls: Optional ``ssl.SSLContext`` used to wrap the raw socket
+                before any wire bytes flow. ``None`` → plain TCP. mTLS
+                works by loading the client cert chain into this
+                context with ``ctx.load_cert_chain(certfile, keyfile)``.
             timeout: Dial timeout in seconds.
 
         Returns:
@@ -103,6 +109,7 @@ class Client:
             timeout=timeout,
             credential_kind=kind,
             credential=credential,
+            tls=tls,
         )
         return cls(transport)
 
