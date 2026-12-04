@@ -79,6 +79,43 @@ class CredentialKind(IntEnum):
     JWT = 2
 
 
+class Codec(IntEnum):
+    """Records payload codec. Mirrors Go `proto.Codec`."""
+
+    NONE = 0
+    LZ4 = 1
+
+
+_CRC32C_POLY = 0x82F63B78  # Castagnoli, reflected
+
+
+def _build_crc32c_table() -> tuple[int, ...]:
+    """Precompute a 256-entry CRC32C lookup table (Castagnoli, reflected)."""
+    table = []
+    for i in range(256):
+        c = i
+        for _ in range(8):
+            c = (c >> 1) ^ _CRC32C_POLY if c & 1 else c >> 1
+        table.append(c)
+    return tuple(table)
+
+
+_CRC32C_TABLE = _build_crc32c_table()
+
+
+def crc32c(data: bytes) -> int:
+    """Compute the CRC32C (Castagnoli) checksum of ``data``.
+
+    Matches ``hash/crc32.Checksum(data, hash/crc32.MakeTable(crc32.Castagnoli))``
+    on the Go side — the broker uses this for framed-record integrity
+    on the fetch path.
+    """
+    c = 0xFFFFFFFF
+    for byte in data:
+        c = _CRC32C_TABLE[(c ^ byte) & 0xFF] ^ (c >> 8)
+    return c ^ 0xFFFFFFFF
+
+
 class WireFormatError(HolocronError):
     """The bytes received from the broker do not parse as a valid frame."""
 
@@ -397,6 +434,70 @@ def decode_fetch_request(body: bytes) -> tuple[str, int, int, int, int, int]:
     pos += 4
     accept_codec = body[pos]
     return topic, partition, from_offset, max_records, max_wait_ms, accept_codec
+
+
+def encode_framed_record(record: Record) -> bytes:
+    """Encode a Record in the disk-format envelope: ``[u32 len][body][u32 crc32c]``."""
+    body = encode_record(record)
+    return len(body).to_bytes(4, "big") + body + crc32c(body).to_bytes(4, "big")
+
+
+def decode_framed_record(buf: bytes) -> tuple[Record, int]:
+    """Decode one framed record. Returns ``(record, total_bytes_consumed)``.
+
+    Validates the CRC32C trailer; raises ``WireFormatError`` on mismatch.
+    """
+    if len(buf) < 4:
+        raise WireFormatError("short framed record: missing body length")
+    body_len = int.from_bytes(buf[:4], "big")
+    total = 4 + body_len + 4
+    if len(buf) < total:
+        raise WireFormatError(f"short framed record: need {total} bytes, have {len(buf)}")
+    body = buf[4 : 4 + body_len]
+    got_crc = int.from_bytes(buf[4 + body_len : total], "big")
+    want_crc = crc32c(body)
+    if got_crc != want_crc:
+        raise WireFormatError(f"framed-record CRC mismatch: got {got_crc:08x} want {want_crc:08x}")
+    record, _ = decode_record(body)
+    return record, total
+
+
+def encode_fetch_response(records: list[Record], codec: Codec = Codec.NONE) -> bytes:
+    """Encode a FetchResponse body.
+
+    Layout for ``codec = NONE``: ``[u8 codec=0][u32 count]
+    [framed_record]*``. Only the uncompressed path is implemented for
+    v0.1 — ``codec = LZ4`` raises ``NotImplementedError``.
+    """
+    if codec is not Codec.NONE:
+        raise NotImplementedError("LZ4 FetchResponse codec is not supported in v0.1")
+    parts = [bytes([codec]), len(records).to_bytes(4, "big")]
+    parts.extend(encode_framed_record(r) for r in records)
+    return b"".join(parts)
+
+
+def decode_fetch_response(body: bytes) -> list[Record]:
+    """Decode a FetchResponse body into a list of records.
+
+    Raises ``WireFormatError`` on a framed-record CRC mismatch.
+    Rejects the LZ4 codec with ``NotImplementedError`` in v0.1.
+    """
+    if not body:
+        raise WireFormatError("empty FetchResponse")
+    codec = Codec(body[0])
+    if codec is Codec.LZ4:
+        raise NotImplementedError("LZ4 FetchResponse codec is not supported in v0.1")
+    if len(body) < 5:
+        raise WireFormatError("short FetchResponse: missing count")
+    count = int.from_bytes(body[1:5], "big")
+    assert count <= MAX_FRAME_BYTES, f"absurd fetch record count: {count}"
+    pos = 5
+    out: list[Record] = []
+    for _ in range(count):
+        record, consumed = decode_framed_record(body[pos:])
+        out.append(record)
+        pos += consumed
+    return out
 
 
 def encode_create_topic_request(

@@ -128,6 +128,25 @@ class Client:
         """
         return self._transport.publish(partition.topic, partition.index, record)
 
+    def fetch(
+        self,
+        partition: PartitionRef,
+        from_offset: int,
+        max_records: int,
+    ) -> list[Record]:
+        """Read up to ``max_records`` records from ``partition`` starting at ``from_offset``.
+
+        Bounded synchronous read — returns immediately, empty list if
+        nothing is available. For a tailing stream that blocks for new
+        writes, see ``Client.subscribe`` (Issue #8).
+
+        Note: v0.1 sends ``AcceptCodec = None``; the broker returns
+        records uncompressed. LZ4 support is a follow-up.
+        """
+        assert from_offset >= 0, f"from_offset must be non-negative: {from_offset}"
+        assert max_records > 0, f"max_records must be positive: {max_records}"
+        return self._transport.fetch(partition.topic, partition.index, from_offset, max_records)
+
     def high_water(self, partition: PartitionRef) -> int:
         """Return the next-to-append offset for ``partition``.
 

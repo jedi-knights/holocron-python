@@ -113,6 +113,29 @@ class TcpTransport:
         )
         return _wire.decode_metadata_response(body)
 
+    def fetch(
+        self,
+        topic: str,
+        partition: int,
+        from_offset: int,
+        max_records: int,
+        *,
+        max_wait_ms: int = 0,
+        accept_codec: _wire.Codec = _wire.Codec.NONE,
+    ) -> list[Record]:
+        """Read up to ``max_records`` records from ``(topic, partition)``.
+
+        Returns an empty list when ``from_offset`` is at or past the
+        high-water mark — never blocks (default ``max_wait_ms=0``).
+        """
+        body = self._call(
+            _wire.OpCode.FETCH,
+            _wire.encode_fetch_request(
+                topic, partition, from_offset, max_records, max_wait_ms, accept_codec
+            ),
+        )
+        return _wire.decode_fetch_response(body)
+
     def high_water(self, topic: str, partition: int) -> int:
         """Ask the broker for the next-to-append offset of ``(topic, partition)``."""
         body = self._call(
