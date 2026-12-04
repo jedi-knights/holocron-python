@@ -171,6 +171,38 @@ class TcpTransport:
             ),
         )
 
+    def join_group(
+        self, group: str, member_id: str, topics: list[str]
+    ) -> tuple[str, int, list[tuple[str, int, int]]]:
+        """Join a consumer group; return ``(member_id, generation, assignments)``."""
+        body = self._call(
+            _wire.OpCode.JOIN_GROUP,
+            _wire.encode_join_group_request(group, member_id, topics),
+        )
+        return _wire.decode_join_group_response(body)
+
+    def heartbeat(self, group: str, member_id: str, generation: int, max_wait_ms: int) -> bool:
+        """Send a heartbeat; return ``rebalance_needed``."""
+        body = self._call(
+            _wire.OpCode.HEARTBEAT,
+            _wire.encode_heartbeat_request(group, member_id, generation, max_wait_ms),
+        )
+        return _wire.decode_heartbeat_response(body)
+
+    def leave_group(self, group: str, member_id: str) -> None:
+        """Deregister a group member."""
+        self._call(
+            _wire.OpCode.LEAVE_GROUP,
+            _wire.encode_leave_group_request(group, member_id),
+        )
+
+    def commit(self, group: str, topic: str, partition: int, offset: int) -> None:
+        """Commit ``offset`` as the group's consumed position for the partition."""
+        self._call(
+            _wire.OpCode.COMMIT,
+            _wire.encode_commit_request(group, topic, partition, offset),
+        )
+
     def close(self) -> None:
         with self._lock:
             if self._closed:

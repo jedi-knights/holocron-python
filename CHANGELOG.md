@@ -26,8 +26,11 @@ contract. Pairs with holocron broker v0.13.0 and is tested against
 - `Client.high_water(PartitionRef) -> int` — next-to-append offset.
 - `Client.create_topic(TopicSpec) -> None` — register a topic, with
   partition count, retention, segment bytes, and the compacted flag.
-- `PartitionRef`, `TopicSpec`, `Record`, `Header` — frozen dataclasses
-  for the public types.
+- `Client.join_group(group, topics, member_id="") -> JoinResult`,
+  `Client.heartbeat(...)`, `Client.leave_group(...)`,
+  `Client.commit(...)` — consumer-group coordination.
+- `PartitionRef`, `TopicSpec`, `Record`, `Header`, `JoinResult`,
+  `Assignment` — frozen dataclasses for the public types.
 - Typed exception hierarchy mapped from broker status codes
   (`UnknownTopicError`, `InvalidPartitionError`, `TopicExistsError`,
   `VersionMismatchError`, `UnauthorizedError`, `ForbiddenError`,
@@ -56,9 +59,9 @@ contract. Pairs with holocron broker v0.13.0 and is tested against
 
 ### Known gaps
 
-- Consumer groups (`JoinGroup` / `Heartbeat` / `LeaveGroup` / `Commit`)
-  are not shipped; tracked in #11. Single-client subscribe works fine.
 - LZ4 compression on fetch is not shipped; the client always sends
   `AcceptCodec = None`. The broker will not compress the response.
 - Idempotent producer stamping (`holocron.producer.id` /
   `holocron.producer.seq`) is not shipped; `publish` is at-least-once.
+- No async (`asyncio`) client surface yet — the entire SDK is
+  synchronous for v0.1.

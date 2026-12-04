@@ -54,6 +54,24 @@ class TopicSpec:
     compacted: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class Assignment:
+    """One partition assigned to a consumer-group member, with its committed offset."""
+
+    topic: str
+    partition_index: int
+    committed_offset: int
+
+
+@dataclass(frozen=True, slots=True)
+class JoinResult:
+    """The outcome of a ``Client.join_group`` call."""
+
+    member_id: str
+    generation: int
+    assignments: tuple[Assignment, ...]
+
+
 class Client:
     """Synchronous Holocron client.
 
@@ -215,6 +233,57 @@ class Client:
             spec.segment_bytes,
             spec.compacted,
         )
+
+    def join_group(self, group: str, topics: list[str], member_id: str = "") -> JoinResult:
+        """Join a consumer group and receive the broker's partition assignment.
+
+        Pass ``member_id=""`` on first join; the broker allocates one and
+        returns it in ``JoinResult.member_id``. Pass the same member ID
+        back on re-join (after a rebalance signal) to stay recognizable.
+        """
+        raw_member_id, generation, raw_assignments = self._transport.join_group(
+            group, member_id, topics
+        )
+        return JoinResult(
+            member_id=raw_member_id,
+            generation=generation,
+            assignments=tuple(
+                Assignment(topic, part, offset) for topic, part, offset in raw_assignments
+            ),
+        )
+
+    def heartbeat(
+        self,
+        group: str,
+        member_id: str,
+        generation: int,
+        max_wait_ms: int = 1000,
+    ) -> bool:
+        """Report liveness; long-poll up to ``max_wait_ms`` for a rebalance signal.
+
+        Returns ``True`` if the broker wants the group to re-join. On
+        ``True`` the caller should call ``join_group`` with the same
+        ``member_id`` to receive a new assignment.
+
+        Raises:
+            UnknownMemberError: If the broker does not recognize the
+                ``member_id`` (typically because the group was rebuilt).
+            RebalanceNeededError: When the broker signals a rebalance
+                via status rather than the flag.
+        """
+        return self._transport.heartbeat(group, member_id, generation, max_wait_ms)
+
+    def leave_group(self, group: str, member_id: str) -> None:
+        """Deregister a member from the consumer group."""
+        self._transport.leave_group(group, member_id)
+
+    def commit(self, group: str, partition: PartitionRef, offset: int) -> None:
+        """Commit ``offset`` as the group's consumed position for ``partition``.
+
+        A subsequent ``join_group`` returns ``offset`` in that
+        partition's ``Assignment.committed_offset``.
+        """
+        self._transport.commit(group, partition.topic, partition.index, offset)
 
     def close(self) -> None:
         """Close the underlying transport. Idempotent."""
