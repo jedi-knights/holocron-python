@@ -568,3 +568,160 @@ def decode_high_water_response(body: bytes) -> int:
     if len(body) < 8:
         raise WireFormatError("short HighWaterResponse")
     return int.from_bytes(body[:8], "big", signed=True)
+
+
+# ----- Consumer-group request/response codecs -----
+
+
+def encode_join_group_request(group: str, member_id: str, topics: list[str]) -> bytes:
+    """Encode a JoinGroupRequest: ``[group str][member_id str][u32 count][topic str]*``."""
+    parts = [encode_string(group), encode_string(member_id), len(topics).to_bytes(4, "big")]
+    parts.extend(encode_string(t) for t in topics)
+    return b"".join(parts)
+
+
+def decode_join_group_request(body: bytes) -> tuple[str, str, list[str]]:
+    """Decode a JoinGroupRequest body."""
+    group, consumed = decode_string(body)
+    pos = consumed
+    member_id, consumed = decode_string(body[pos:])
+    pos += consumed
+    if len(body) - pos < 4:
+        raise WireFormatError("short JoinGroupRequest: missing topic count")
+    count = int.from_bytes(body[pos : pos + 4], "big")
+    pos += 4
+    topics: list[str] = []
+    for _ in range(count):
+        topic, consumed = decode_string(body[pos:])
+        pos += consumed
+        topics.append(topic)
+    return group, member_id, topics
+
+
+def encode_join_group_response(
+    member_id: str,
+    generation: int,
+    assignments: list[tuple[str, int, int]],
+) -> bytes:
+    """Encode a JoinGroupResponse body.
+
+    Each assignment is ``(topic, partition, committed_offset)``.
+    """
+    parts = [
+        encode_string(member_id),
+        generation.to_bytes(4, "big"),
+        len(assignments).to_bytes(4, "big"),
+    ]
+    for topic, partition, committed_offset in assignments:
+        parts.append(encode_string(topic))
+        parts.append(partition.to_bytes(4, "big", signed=True))
+        parts.append(committed_offset.to_bytes(8, "big", signed=True))
+    return b"".join(parts)
+
+
+def decode_join_group_response(
+    body: bytes,
+) -> tuple[str, int, list[tuple[str, int, int]]]:
+    """Decode a JoinGroupResponse body.
+
+    Returns ``(member_id, generation, assignments)`` where each
+    assignment is ``(topic, partition, committed_offset)``.
+    """
+    member_id, consumed = decode_string(body)
+    pos = consumed
+    if len(body) - pos < 8:
+        raise WireFormatError("short JoinGroupResponse")
+    generation = int.from_bytes(body[pos : pos + 4], "big")
+    pos += 4
+    count = int.from_bytes(body[pos : pos + 4], "big")
+    pos += 4
+    assignments: list[tuple[str, int, int]] = []
+    for _ in range(count):
+        topic, consumed = decode_string(body[pos:])
+        pos += consumed
+        if len(body) - pos < 12:
+            raise WireFormatError("short JoinGroupResponse assignment")
+        partition = int.from_bytes(body[pos : pos + 4], "big", signed=True)
+        pos += 4
+        committed_offset = int.from_bytes(body[pos : pos + 8], "big", signed=True)
+        pos += 8
+        assignments.append((topic, partition, committed_offset))
+    return member_id, generation, assignments
+
+
+def encode_heartbeat_request(
+    group: str, member_id: str, generation: int, max_wait_ms: int
+) -> bytes:
+    """Encode a HeartbeatRequest body."""
+    return (
+        encode_string(group)
+        + encode_string(member_id)
+        + generation.to_bytes(4, "big")
+        + max_wait_ms.to_bytes(4, "big")
+    )
+
+
+def decode_heartbeat_request(body: bytes) -> tuple[str, str, int, int]:
+    """Decode a HeartbeatRequest body into ``(group, member_id, generation, max_wait_ms)``."""
+    group, consumed = decode_string(body)
+    pos = consumed
+    member_id, consumed = decode_string(body[pos:])
+    pos += consumed
+    if len(body) - pos < 8:
+        raise WireFormatError("short HeartbeatRequest")
+    generation = int.from_bytes(body[pos : pos + 4], "big")
+    pos += 4
+    max_wait_ms = int.from_bytes(body[pos : pos + 4], "big")
+    return group, member_id, generation, max_wait_ms
+
+
+def encode_heartbeat_response(rebalance_needed: bool) -> bytes:
+    """Encode a HeartbeatResponse body: ``[u8 rebalance_needed]``."""
+    return bytes([1 if rebalance_needed else 0])
+
+
+def decode_heartbeat_response(body: bytes) -> bool:
+    """Decode a HeartbeatResponse body. Returns ``rebalance_needed``."""
+    if not body:
+        raise WireFormatError("short HeartbeatResponse")
+    return body[0] != 0
+
+
+def encode_leave_group_request(group: str, member_id: str) -> bytes:
+    """Encode a LeaveGroupRequest body: ``[group str][member_id str]``."""
+    return encode_string(group) + encode_string(member_id)
+
+
+def decode_leave_group_request(body: bytes) -> tuple[str, str]:
+    """Decode a LeaveGroupRequest body into ``(group, member_id)``."""
+    group, consumed = decode_string(body)
+    pos = consumed
+    member_id, _ = decode_string(body[pos:])
+    return group, member_id
+
+
+def encode_commit_request(group: str, topic: str, partition: int, offset: int) -> bytes:
+    """Encode a CommitRequest body.
+
+    Layout: ``[group str][topic str][u32 partition][i64 offset]``.
+    """
+    return (
+        encode_string(group)
+        + encode_string(topic)
+        + partition.to_bytes(4, "big", signed=True)
+        + offset.to_bytes(8, "big", signed=True)
+    )
+
+
+def decode_commit_request(body: bytes) -> tuple[str, str, int, int]:
+    """Decode a CommitRequest body into ``(group, topic, partition, offset)``."""
+    group, consumed = decode_string(body)
+    pos = consumed
+    topic, consumed = decode_string(body[pos:])
+    pos += consumed
+    if len(body) - pos < 12:
+        raise WireFormatError("short CommitRequest")
+    partition = int.from_bytes(body[pos : pos + 4], "big", signed=True)
+    pos += 4
+    offset = int.from_bytes(body[pos : pos + 8], "big", signed=True)
+    return group, topic, partition, offset
