@@ -111,6 +111,7 @@ TLS works by passing an `ssl.SSLContext`:
 
 ```python
 import ssl
+
 ctx = ssl.create_default_context(cafile="/path/to/ca.pem")
 ctx.load_cert_chain("client.pem", "client.key")  # optional mTLS
 
