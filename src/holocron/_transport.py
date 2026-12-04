@@ -113,6 +113,30 @@ class TcpTransport:
         )
         return _wire.decode_metadata_response(body)
 
+    def high_water(self, topic: str, partition: int) -> int:
+        """Ask the broker for the next-to-append offset of ``(topic, partition)``."""
+        body = self._call(
+            _wire.OpCode.HIGH_WATER,
+            _wire.encode_high_water_request(topic, partition),
+        )
+        return _wire.decode_high_water_response(body)
+
+    def create_topic(
+        self,
+        name: str,
+        partition_count: int,
+        retention_ms: int,
+        segment_bytes: int,
+        compacted: bool,
+    ) -> None:
+        """Register a new topic. Raises ``TopicExistsError`` on duplicate."""
+        self._call(
+            _wire.OpCode.CREATE_TOPIC,
+            _wire.encode_create_topic_request(
+                name, partition_count, retention_ms, segment_bytes, compacted
+            ),
+        )
+
     def close(self) -> None:
         with self._lock:
             if self._closed:

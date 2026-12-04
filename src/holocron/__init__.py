@@ -13,7 +13,7 @@ See https://github.com/jedi-knights/holocron for the broker itself.
 from holocron._partitioner import DefaultPartitioner, Partitioner, fnv1a_32
 from holocron._record import Header, Record
 from holocron._transport import TcpTransport, Transport
-from holocron.client import Client
+from holocron.client import Client, PartitionRef, TopicSpec
 from holocron.errors import (
     ForbiddenError,
     HolocronError,
@@ -44,6 +44,7 @@ __all__ = [
     "InvalidPartitionError",
     "InvalidRequestError",
     "NotLeaderError",
+    "PartitionRef",
     "Partitioner",
     "Producer",
     "ProtocolError",
@@ -52,6 +53,7 @@ __all__ = [
     "Record",
     "TcpTransport",
     "TopicExistsError",
+    "TopicSpec",
     "Transport",
     "UnauthorizedError",
     "UnknownMemberError",
