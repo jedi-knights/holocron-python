@@ -98,9 +98,11 @@ Swap in a custom partitioner by passing any object that satisfies the `Partition
 ```python
 from holocron import Partitioner, Producer, Record, TcpTransport
 
+
 class FirstPartitionOnly:
     def partition(self, record: Record, num_partitions: int) -> int:
         return 0
+
 
 with TcpTransport.connect("localhost:9092") as transport:
     producer = Producer(transport, partitioner=FirstPartitionOnly())
