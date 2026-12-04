@@ -1,0 +1,45 @@
+name: Publish to PyPI
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-publish:
+    name: Build & publish holocron-sdk
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write  # OIDC — required for PyPI trusted publishing
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+
+      - name: Install build dependencies
+        run: uv sync --all-groups
+
+      - name: Build sdist + wheel
+        run: uv build
+
+      - name: Verify the built artifact
+        run: |
+          ls -la dist/
+          python -m pip install dist/holocron_sdk-*.whl
+          python -c "from holocron import Client, Record, PartitionRef, TopicSpec; print('import ok —', Client, Record)"
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
