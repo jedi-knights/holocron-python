@@ -52,3 +52,6 @@ Thumbs.db
 
 # Task tracking (per CLAUDE.md)
 TODO.md
+
+# Claude Code local state
+.claude/
