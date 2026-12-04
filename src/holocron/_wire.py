@@ -50,6 +50,7 @@ class OpCode(IntEnum):
     LEAVE_GROUP = 0x09
     SYNC = 0x0A
     PRODUCE_BATCH = 0x0B
+    HIGH_WATER = 0x0C
 
 
 class Status(IntEnum):
