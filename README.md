@@ -138,6 +138,16 @@ Run the full pre-push check in one shot:
 uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
 ```
 
+### Wire fixtures
+
+`tests/fixtures/wire-v1-fixtures.json` is vendored from a pinned [Holocron](https://github.com/jedi-knights/holocron) release and driven by `tests/test_conformance.py` and `tests/test_extensibility.py` to prove the SDK's encoders and decoders agree with the frozen wire v1 contract byte-for-byte.
+
+To upgrade the broker contract the SDK is tested against:
+
+1. Edit `HOLOCRON_RELEASE` at the top of `scripts/refresh_fixtures.py` to the new tag.
+2. Run `./scripts/refresh_fixtures.py` — it rewrites the vendored fixture file in place.
+3. Commit the diff. CI's `wire-fixtures` job re-runs the script and fails on any drift between the pin and the committed file.
+
 ## Contributing
 
 Issues and pull requests are welcome. Please read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR. The short version:
