@@ -12,6 +12,7 @@ underlying transport.
 
 from __future__ import annotations
 
+from collections.abc import Generator
 from dataclasses import dataclass
 from types import TracebackType
 from typing import Self
@@ -19,6 +20,9 @@ from typing import Self
 from holocron import _wire
 from holocron._record import Record
 from holocron._transport import TcpTransport
+
+_SUBSCRIBE_MAX_RECORDS = 128
+_SUBSCRIBE_MAX_WAIT_MS = 250
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +150,35 @@ class Client:
         assert from_offset >= 0, f"from_offset must be non-negative: {from_offset}"
         assert max_records > 0, f"max_records must be positive: {max_records}"
         return self._transport.fetch(partition.topic, partition.index, from_offset, max_records)
+
+    def subscribe(
+        self, partition: PartitionRef, from_offset: int = 0
+    ) -> Generator[Record, None, None]:
+        """Stream records from ``partition`` starting at ``from_offset``.
+
+        Long-lived generator: internally loops FetchRequests with a
+        non-zero ``MaxWaitMs`` so the broker can long-poll. Yields each
+        record as it arrives. Terminates when the caller calls
+        ``.close()`` on the generator or the underlying transport dies.
+
+        Advances the cursor using ``records[-1].offset + 1`` — not
+        ``cursor + len(records)`` — so compaction gaps do not stall or
+        re-deliver records.
+        """
+        assert from_offset >= 0, f"from_offset must be non-negative: {from_offset}"
+        cursor = from_offset
+        while True:
+            records = self._transport.fetch(
+                partition.topic,
+                partition.index,
+                cursor,
+                _SUBSCRIBE_MAX_RECORDS,
+                max_wait_ms=_SUBSCRIBE_MAX_WAIT_MS,
+            )
+            if not records:
+                continue
+            yield from records
+            cursor = records[-1].offset + 1
 
     def high_water(self, partition: PartitionRef) -> int:
         """Return the next-to-append offset for ``partition``.
