@@ -7,7 +7,7 @@ Python SDK for the [Holocron](https://github.com/jedi-knights/holocron) message 
 ![Python](https://img.shields.io/badge/python-3.11+-3776AB?logo=python&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-> **Status:** Pre-alpha. The synchronous producer works against a running [Holocron broker](https://github.com/jedi-knights/holocron) at wire-protocol v10. Consumer support, batching, idempotency, compression, and TLS are not yet implemented — see the Features list below.
+> **Status:** Alpha. First PyPI release is `holocron-sdk` 0.1.0 — a synchronous client (`Client.connect` / `publish` / `fetch` / `subscribe` / `high_water` / `create_topic`) tested byte-for-byte against the [Holocron broker](https://github.com/jedi-knights/holocron) v0.13.0 wire v1 contract. Consumer groups, idempotent producer stamping, and LZ4 compression ship in a follow-up release.
 
 ## Table of contents
 
@@ -59,16 +59,22 @@ What's planned (tracking the broker capability matrix):
 
 ## Installation
 
-From PyPI (once the first functional release is cut):
+From PyPI:
 
 ```bash
-pip install holocron
+pip install holocron-sdk
 ```
 
 With `uv`:
 
 ```bash
-uv add holocron
+uv add holocron-sdk
+```
+
+The **PyPI package is `holocron-sdk`** (the `holocron` name was already taken on PyPI by an unrelated project) but the **import name is `holocron`** — code reads the same across the Go, Python, and planned TypeScript SDKs:
+
+```python
+from holocron import Client, Record, PartitionRef
 ```
 
 From source:
@@ -81,17 +87,36 @@ uv sync
 
 ## Usage
 
-Produce one record to a running broker at `localhost:9092`:
+Publish one record to a running broker at `localhost:9092`, then read it back:
 
 ```python
-from holocron import Producer, Record, TcpTransport
+from holocron import Client, PartitionRef, Record, TopicSpec
 
-with TcpTransport.connect("localhost:9092") as transport, Producer(transport) as producer:
-    offset = producer.send("events", Record(key=b"user-42", value=b'{"action":"login"}'))
+with Client.connect("localhost:9092", api_key="my-key") as c:
+    c.create_topic(TopicSpec(name="events", partition_count=1))
+    offset = c.publish(
+        PartitionRef("events"),
+        Record(key=b"user-42", value=b'{"action":"login"}'),
+    )
     print(f"appended at offset {offset}")
+
+    records = c.fetch(PartitionRef("events"), from_offset=0, max_records=10)
+    for r in records:
+        print(r.offset, r.value)
 ```
 
-The broker assigns the offset on append. Records with the same key always land on the same partition (FNV-1a 32-bit hash of the key, matching the Go SDK), so per-key ordering is preserved.
+For a long-lived tail that blocks for new records, use `c.subscribe(...)` — a generator that advances its cursor via `records[-1].offset + 1`, so compaction gaps never stall or double-deliver.
+
+TLS works by passing an `ssl.SSLContext`:
+
+```python
+import ssl
+ctx = ssl.create_default_context(cafile="/path/to/ca.pem")
+ctx.load_cert_chain("client.pem", "client.key")  # optional mTLS
+
+with Client.connect("broker.example.com:9092", api_key="k", tls=ctx) as c:
+    ...
+```
 
 Swap in a custom partitioner by passing any object that satisfies the `Partitioner` protocol:
 
