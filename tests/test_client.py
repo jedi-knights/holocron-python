@@ -12,10 +12,10 @@ from __future__ import annotations
 import io
 
 import pytest
-from holocron.client import Client
 
 from holocron import _wire
 from holocron._transport import TcpTransport
+from holocron.client import Client
 from holocron.errors import HolocronError, VersionMismatchError
 from tests.conftest import Pipe
 
