@@ -18,7 +18,7 @@ import sys
 
 import httpx
 
-HOLOCRON_RELEASE = "v0.13.0"
+HOLOCRON_RELEASE = "v0.38.0"
 URL = (
     f"https://raw.githubusercontent.com/jedi-knights/holocron/"
     f"{HOLOCRON_RELEASE}/docs/wire-v1-fixtures.json"
