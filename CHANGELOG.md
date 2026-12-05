@@ -17,6 +17,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   exchange uses `reqID = 0` by convention. v10 brokers now fail the
   handshake with `VersionMismatchError`; pair with holocron broker
   v0.27.0 or later.
+- **Broker pin advanced to v0.38.0.** `scripts/refresh_fixtures.py`,
+  the vendored `tests/fixtures/wire-v1-fixtures.json`, and the real-
+  broker integration tests now exercise holocrond v0.38.0 — the
+  latest release at the time of the bump. The wire v1 fixture bodies
+  are byte-identical from v0.27 through v0.38 (reqID lives in the
+  frame header, not the body); only the `wire_version` field and the
+  `HandshakeRequest.Version` byte move from 10 to 11.
 
 ## [0.1.0] — 2026-12-04
 
