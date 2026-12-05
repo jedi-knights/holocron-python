@@ -29,14 +29,15 @@ def _ok_handshake() -> bytes:
     _wire.write_frame(
         buf,
         _wire.OpCode.HANDSHAKE,
+        _wire.HANDSHAKE_REQ_ID,
         bytes([_wire.Status.OK, _wire.WIRE_VERSION]),
     )
     return buf.getvalue()
 
 
-def _ok(op: _wire.OpCode, body: bytes) -> bytes:
+def _ok(op: _wire.OpCode, body: bytes, req_id: int = 1) -> bytes:
     buf = io.BytesIO()
-    _wire.write_frame(buf, op, bytes([_wire.Status.OK]) + body)
+    _wire.write_frame(buf, op, req_id, bytes([_wire.Status.OK]) + body)
     return buf.getvalue()
 
 
@@ -87,7 +88,7 @@ class TestReservedPrefixReject:
         # Assert — the wire frame carries the headers unchanged.
         pipe.outbound.seek(0)
         _wire.read_frame(pipe.outbound)  # discard handshake
-        _, payload = _wire.read_frame(pipe.outbound)
+        _, _, payload = _wire.read_frame(pipe.outbound)
         assert payload == _wire.encode_produce_request("events", 0, record)
         assert offset == 0
         client.close()

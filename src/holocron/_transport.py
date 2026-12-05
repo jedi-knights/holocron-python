@@ -58,6 +58,10 @@ class TcpTransport:
         self._close_callback = close_callback or stream.close
         self._lock = threading.Lock()
         self._closed = False
+        # Monotonic per-connection reqID counter. Incremented before each
+        # non-handshake call so the first real request carries reqID=1;
+        # the broker echoes it back in the matching response.
+        self._next_req_id = 0
 
     @classmethod
     def from_stream(
@@ -241,9 +245,19 @@ class TcpTransport:
         with self._lock:
             if self._closed and not skip_closed_check:
                 raise HolocronError("transport is closed")
-            _wire.write_frame(self._stream, op, payload)
+            if op is _wire.OpCode.HANDSHAKE:
+                req_id = _wire.HANDSHAKE_REQ_ID
+            else:
+                self._next_req_id = (self._next_req_id + 1) & 0xFFFFFFFF
+                req_id = self._next_req_id
+            _wire.write_frame(self._stream, op, req_id, payload)
             self._stream.flush()
-            return _wire.read_response(self._stream, op)
+            resp_req_id, body = _wire.read_response(self._stream, op)
+            if resp_req_id != req_id:
+                raise _wire.WireFormatError(
+                    f"response reqID {resp_req_id} does not match request reqID {req_id}"
+                )
+            return body
 
 
 def _split_address(address: str) -> tuple[str, str]:

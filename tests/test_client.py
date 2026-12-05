@@ -26,6 +26,7 @@ def _ok_handshake() -> bytes:
     _wire.write_frame(
         buf,
         _wire.OpCode.HANDSHAKE,
+        _wire.HANDSHAKE_REQ_ID,
         bytes([_wire.Status.OK, _wire.WIRE_VERSION]),
     )
     return buf.getvalue()
@@ -37,6 +38,7 @@ def _bad_version_handshake() -> bytes:
     _wire.write_frame(
         buf,
         _wire.OpCode.HANDSHAKE,
+        _wire.HANDSHAKE_REQ_ID,
         bytes([_wire.Status.OK, _wire.WIRE_VERSION + 1]),
     )
     return buf.getvalue()
@@ -58,7 +60,7 @@ def _client_for(
 def _sent_handshake(pipe: Pipe) -> bytes:
     """Return the handshake payload the client put on the wire."""
     pipe.outbound.seek(0)
-    op, payload = _wire.read_frame(pipe.outbound)
+    op, _, payload = _wire.read_frame(pipe.outbound)
     assert op == _wire.OpCode.HANDSHAKE
     return payload
 

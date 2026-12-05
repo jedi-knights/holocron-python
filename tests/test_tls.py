@@ -88,14 +88,17 @@ class _FakeBroker:
         try:
             raw, _ = self._sock.accept()
             with self._server_ctx.wrap_socket(raw, server_side=True) as conn:
-                # Drain the SDK's HandshakeRequest frame.
+                # Drain the SDK's HandshakeRequest frame. Wire v11 body is
+                # [u8 op][u32 reqID][payload]; reqID is 0 for the handshake.
                 frame_len = int.from_bytes(_recv_exact(conn, 4), "big")
-                payload = _recv_exact(conn, frame_len)
-                # payload[0] is opcode, rest is HandshakeRequest body.
-                self.handshake_payload = payload[1:]
-                # Reply with HandshakeResponse: [status OK][wire version].
-                response_body = bytes([_wire.OpCode.HANDSHAKE]) + bytes(
-                    [_wire.Status.OK, _wire.WIRE_VERSION]
+                body = _recv_exact(conn, frame_len)
+                self.handshake_payload = body[5:]
+                # Reply with the matching HandshakeResponse:
+                # [op][reqID=0][status OK][wire version].
+                response_body = (
+                    bytes([_wire.OpCode.HANDSHAKE])
+                    + _wire.HANDSHAKE_REQ_ID.to_bytes(4, "big")
+                    + bytes([_wire.Status.OK, _wire.WIRE_VERSION])
                 )
                 frame = len(response_body).to_bytes(4, "big") + response_body
                 conn.sendall(frame)

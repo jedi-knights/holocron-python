@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Wire protocol bumped to v11.** Every request and response frame
+  now carries a 4-byte reqID after the opcode — layout is
+  `[u32 len][u8 op][u32 reqID][payload]`, `len` covers op + reqID +
+  payload (minimum 5). `TcpTransport` stamps a per-connection
+  monotonic reqID on every non-handshake call and rejects a response
+  whose reqID doesn't match as wire corruption. The handshake
+  exchange uses `reqID = 0` by convention. v10 brokers now fail the
+  handshake with `VersionMismatchError`; pair with holocron broker
+  v0.27.0 or later.
+
 ## [0.1.0] — 2026-12-04
 
 First functional release — low-level synchronous client against the

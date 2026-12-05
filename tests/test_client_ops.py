@@ -30,22 +30,23 @@ def _ok_handshake() -> bytes:
     _wire.write_frame(
         buf,
         _wire.OpCode.HANDSHAKE,
+        _wire.HANDSHAKE_REQ_ID,
         bytes([_wire.Status.OK, _wire.WIRE_VERSION]),
     )
     return buf.getvalue()
 
 
-def _ok(op: _wire.OpCode, body: bytes) -> bytes:
-    """Build a full `[len][op][status=OK][body]` frame."""
+def _ok(op: _wire.OpCode, body: bytes, req_id: int = 1) -> bytes:
+    """Build a full `[len][op][reqID][status=OK][body]` frame."""
     buf = io.BytesIO()
-    _wire.write_frame(buf, op, bytes([_wire.Status.OK]) + body)
+    _wire.write_frame(buf, op, req_id, bytes([_wire.Status.OK]) + body)
     return buf.getvalue()
 
 
-def _err(op: _wire.OpCode, status: int, message: str) -> bytes:
+def _err(op: _wire.OpCode, status: int, message: str, req_id: int = 1) -> bytes:
     """Build a full error response frame."""
     buf = io.BytesIO()
-    _wire.write_frame(buf, op, bytes([status]) + _wire.encode_string(message))
+    _wire.write_frame(buf, op, req_id, bytes([status]) + _wire.encode_string(message))
     return buf.getvalue()
 
 
@@ -60,7 +61,8 @@ def _next_frame_after_handshake(pipe: Pipe) -> tuple[_wire.OpCode, bytes]:
     """Skip past the handshake frame and return the next one the client sent."""
     pipe.outbound.seek(0)
     _wire.read_frame(pipe.outbound)
-    return _wire.read_frame(pipe.outbound)
+    op, _, payload = _wire.read_frame(pipe.outbound)
+    return op, payload
 
 
 class TestPublish:
