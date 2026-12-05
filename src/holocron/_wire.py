@@ -1,9 +1,14 @@
 """Wire-protocol encoder and decoder.
 
 Byte-for-byte compatible with `github.com/jedi-knights/holocron/proto`
-at WireVersion 10. Frame layout:
+at WireVersion 11. Frame layout:
 
-    [u32 BE payload_length][u8 opcode][payload]
+    [u32 BE body_length][u8 opcode][u32 BE reqID][payload]
+
+``body_length`` covers ``op`` (1) + ``reqID`` (4) + payload, so the
+minimum value is 5. The handshake exchange uses ``reqID = 0`` by
+convention; every other request carries a per-connection monotonic
+reqID that the broker echoes in the matching response.
 
 Responses prefix the body with a 1-byte status. On non-OK status the
 remainder is a length-prefixed UTF-8 error message.
@@ -32,8 +37,10 @@ from holocron.errors import (
     VersionMismatchError,
 )
 
-WIRE_VERSION = 10
+WIRE_VERSION = 11
 MAX_FRAME_BYTES = 64 * 1024 * 1024  # 64 MiB; matches Go maxFrameBytes
+_FRAME_HEADER_BYTES = 5  # op(1) + reqID(4); body must be at least this long
+HANDSHAKE_REQ_ID = 0  # wire v11 convention — the broker doesn't echo a reqID pre-handshake
 
 
 class OpCode(IntEnum):
@@ -243,32 +250,50 @@ def decode_record(buf: bytes) -> tuple[Record, int]:
 # ----- Frame I/O -----
 
 
-def write_frame(stream: Stream, op: OpCode, payload: bytes) -> None:
-    """Write `[u32 BE len][u8 op][payload]` to `stream`."""
-    header = (1 + len(payload)).to_bytes(4, "big") + bytes([op])
+def write_frame(stream: Stream, op: OpCode, req_id: int, payload: bytes) -> None:
+    """Write `[u32 BE len][u8 op][u32 BE reqID][payload]` to `stream`.
+
+    ``len`` covers ``op`` + ``reqID`` + ``payload`` (minimum 5). Use
+    ``req_id = HANDSHAKE_REQ_ID`` for the handshake exchange; for every
+    other request the caller supplies a per-connection monotonic reqID
+    that the broker echoes in the matching response.
+    """
+    assert 0 <= req_id <= 0xFFFFFFFF, f"reqID must fit u32: {req_id}"
+    header = (
+        (_FRAME_HEADER_BYTES + len(payload)).to_bytes(4, "big")
+        + bytes([op])
+        + req_id.to_bytes(4, "big")
+    )
     stream.write(header)
     if payload:
         stream.write(payload)
 
 
-def read_frame(stream: Stream) -> tuple[OpCode, bytes]:
-    """Read a single wire frame. Returns (opcode, payload)."""
+def read_frame(stream: Stream) -> tuple[OpCode, int, bytes]:
+    """Read a single wire frame. Returns ``(opcode, reqID, payload)``."""
     length_bytes = _read_exact(stream, 4)
     n = int.from_bytes(length_bytes, "big")
-    if n == 0:
-        raise WireFormatError("empty frame")
+    if n < _FRAME_HEADER_BYTES:
+        raise WireFormatError(f"short frame ({n} bytes)")
     if n > MAX_FRAME_BYTES:
         raise WireFormatError(f"frame too large ({n} bytes)")
     body = _read_exact(stream, n)
-    return OpCode(body[0]), bytes(body[1:])
+    op = OpCode(body[0])
+    req_id = int.from_bytes(body[1:5], "big")
+    return op, req_id, bytes(body[5:])
 
 
-def read_response(stream: Stream, expected_op: OpCode) -> bytes:
-    """Read a response frame, validate the opcode, and return the body.
+def read_response(stream: Stream, expected_op: OpCode) -> tuple[int, bytes]:
+    """Read a response frame, validate the opcode, and return ``(reqID, body)``.
+
+    The caller verifies that the returned reqID matches the request's
+    reqID — a wire-corruption check while the broker still processes
+    requests serially per connection, and the demultiplexing key when
+    pipelining lands.
 
     Raises a `ProtocolError` subclass when the status byte is not OK.
     """
-    op, payload = read_frame(stream)
+    op, req_id, payload = read_frame(stream)
     if op != expected_op:
         raise WireFormatError(f"expected opcode 0x{expected_op:02x}, got 0x{op:02x}")
     if not payload:
@@ -276,7 +301,7 @@ def read_response(stream: Stream, expected_op: OpCode) -> bytes:
     status = payload[0]
     body = payload[1:]
     if status == Status.OK:
-        return body
+        return req_id, body
     message = ""
     if body:
         try:

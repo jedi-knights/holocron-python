@@ -28,6 +28,8 @@ import pytest
 
 HOLOCRON_RELEASE = "v0.13.0"
 HOLOCRON_VERSION = HOLOCRON_RELEASE.lstrip("v")
+# Wire version the pinned broker speaks. Bump alongside HOLOCRON_RELEASE.
+HOLOCRON_RELEASE_WIRE_VERSION = 10
 
 
 class Pipe:
@@ -111,8 +113,17 @@ def holocrond_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
     Honors ``HOLOCRON_BIN`` for local development — point it at a
     pre-built holocrond and the download is skipped entirely.
 
-    Skips the test if the download fails (offline CI, mirror outage).
+    Skips the test if the download fails (offline CI, mirror outage),
+    or if the SDK's wire version no longer matches the pinned broker's.
     """
+    from holocron import _wire
+
+    if _wire.WIRE_VERSION != HOLOCRON_RELEASE_WIRE_VERSION:
+        pytest.skip(
+            f"SDK speaks wire v{_wire.WIRE_VERSION} but holocrond {HOLOCRON_RELEASE} "
+            f"speaks wire v{HOLOCRON_RELEASE_WIRE_VERSION}; bump HOLOCRON_RELEASE in "
+            "scripts/refresh_fixtures.py and tests/conftest.py to re-enable."
+        )
     env_binary = os.environ.get("HOLOCRON_BIN")
     if env_binary:
         path = Path(env_binary)

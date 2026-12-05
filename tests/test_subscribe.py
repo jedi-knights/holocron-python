@@ -29,23 +29,31 @@ def _ok_handshake() -> bytes:
     _wire.write_frame(
         buf,
         _wire.OpCode.HANDSHAKE,
+        _wire.HANDSHAKE_REQ_ID,
         bytes([_wire.Status.OK, _wire.WIRE_VERSION]),
     )
     return buf.getvalue()
 
 
-def _ok_fetch(records: list[Record]) -> bytes:
+def _ok_fetch(records: list[Record], req_id: int = 1) -> bytes:
     buf = io.BytesIO()
     _wire.write_frame(
         buf,
         _wire.OpCode.FETCH,
+        req_id,
         bytes([_wire.Status.OK]) + _wire.encode_fetch_response(records),
     )
     return buf.getvalue()
 
 
-def _client(fetch_frames: list[bytes]) -> tuple[Client, Pipe]:
-    pipe = Pipe(inbound=_ok_handshake() + b"".join(fetch_frames))
+def _client(fetch_batches: list[list[Record]]) -> tuple[Client, Pipe]:
+    """Wire a Client with ``len(fetch_batches)`` canned FetchResponses.
+
+    Each batch is stamped with the reqID the SDK will produce — 1, 2, 3,
+    ... — so the wire v11 reqID echo-check passes.
+    """
+    frames = [_ok_fetch(batch, req_id=i) for i, batch in enumerate(fetch_batches, start=1)]
+    pipe = Pipe(inbound=_ok_handshake() + b"".join(frames))
     transport = TcpTransport.from_stream(pipe)
     return Client(transport), pipe
 
@@ -57,7 +65,7 @@ def _fetch_requests_sent(pipe: Pipe) -> list[tuple[str, int, int, int, int, int]
     out = []
     while True:
         try:
-            op, payload = _wire.read_frame(pipe.outbound)
+            op, _, payload = _wire.read_frame(pipe.outbound)
         except WireFormatError:
             break
         assert op == _wire.OpCode.FETCH
@@ -74,7 +82,7 @@ class TestSubscribe:
             Record(value=b"c", offset=2),
         ]
         batch_b = [Record(value=b"d", offset=3), Record(value=b"e", offset=4)]
-        client, _ = _client([_ok_fetch(batch_a), _ok_fetch(batch_b)])
+        client, _ = _client([batch_a, batch_b])
 
         # Act — pull the first five values, then close the generator.
         stream = client.subscribe(PartitionRef("events"), from_offset=0)
@@ -101,7 +109,7 @@ class TestSubscribe:
         # Arrange
         batch_with_gap = [Record(value=b"a", offset=0), Record(value=b"d", offset=3)]
         batch_next = [Record(value=b"e", offset=4)]
-        client, pipe = _client([_ok_fetch(batch_with_gap), _ok_fetch(batch_next)])
+        client, pipe = _client([batch_with_gap, batch_next])
 
         # Act — consume 3 records then stop.
         stream = client.subscribe(PartitionRef("events"), from_offset=0)
@@ -117,7 +125,7 @@ class TestSubscribe:
 
     def test_empty_fetch_loops_back_without_yielding(self) -> None:
         # Arrange — first fetch is empty (long-poll timeout), second has a record.
-        client, pipe = _client([_ok_fetch([]), _ok_fetch([Record(value=b"x", offset=0)])])
+        client, pipe = _client([[], [Record(value=b"x", offset=0)]])
 
         # Act
         stream = client.subscribe(PartitionRef("events"), from_offset=0)
@@ -132,7 +140,7 @@ class TestSubscribe:
 
     def test_uses_long_poll_wait(self) -> None:
         # Arrange
-        client, pipe = _client([_ok_fetch([])])
+        client, pipe = _client([[]])
 
         # Act
         stream = client.subscribe(PartitionRef("events"), from_offset=0)
