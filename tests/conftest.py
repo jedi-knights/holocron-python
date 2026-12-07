@@ -26,10 +26,10 @@ from pathlib import Path
 
 import pytest
 
-HOLOCRON_RELEASE = "v0.38.0"
+HOLOCRON_RELEASE = "v0.104.0"
 HOLOCRON_VERSION = HOLOCRON_RELEASE.lstrip("v")
 # Wire version the pinned broker speaks. Bump alongside HOLOCRON_RELEASE.
-HOLOCRON_RELEASE_WIRE_VERSION = 11
+HOLOCRON_RELEASE_WIRE_VERSION = 12
 
 
 class Pipe:
