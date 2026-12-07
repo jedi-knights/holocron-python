@@ -7,7 +7,7 @@ Python SDK for the [Holocron](https://github.com/jedi-knights/holocron) message 
 ![Python](https://img.shields.io/badge/python-3.11+-3776AB?logo=python&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-> **Status:** Alpha. First PyPI release is `holocron-sdk` 0.1.0 — a synchronous client (`Client.connect` / `publish` / `fetch` / `subscribe` / `high_water` / `create_topic`) tested byte-for-byte against the [Holocron broker](https://github.com/jedi-knights/holocron) v0.38.0 wire v11 contract (per-frame reqID). Consumer groups, idempotent producer stamping, and LZ4 compression ship in a follow-up release.
+> **Status:** Alpha. First PyPI release is `holocron-sdk` 0.1.0 — a synchronous client (`Client.connect` / `publish` / `fetch` / `subscribe` / `high_water` / `create_topic`) tested byte-for-byte against the [Holocron broker](https://github.com/jedi-knights/holocron) v0.104.0 wire v12 contract (per-frame reqID). Requires broker v0.43.0+ for the v12 handshake. Queue + pub/sub opcodes, idempotent producer stamping, and LZ4 compression ship in a follow-up release.
 
 ## Table of contents
 
@@ -55,7 +55,7 @@ What's planned (tracking the broker capability matrix):
 ## Requirements
 
 - Python **3.11 or newer**
-- A running [Holocron broker](https://github.com/jedi-knights/holocron) once client functionality lands
+- A running [Holocron broker](https://github.com/jedi-knights/holocron) at **v0.43.0 or later** (first release accepting the v12 handshake)
 
 ## Installation
 

@@ -1,7 +1,7 @@
 """Wire-protocol encoder and decoder.
 
 Byte-for-byte compatible with `github.com/jedi-knights/holocron/proto`
-at WireVersion 11. Frame layout:
+at WireVersion 12. Frame layout:
 
     [u32 BE body_length][u8 opcode][u32 BE reqID][payload]
 
@@ -12,6 +12,10 @@ reqID that the broker echoes in the matching response.
 
 Responses prefix the body with a 1-byte status. On non-OK status the
 remainder is a length-prefixed UTF-8 error message.
+
+Broker compatibility: v12 clients require broker v0.43.0 or later —
+that release widened the handshake acceptance to ``[v11, v12]`` and
+is the oldest broker that accepts a v12 handshake.
 """
 
 from __future__ import annotations
@@ -37,7 +41,7 @@ from holocron.errors import (
     VersionMismatchError,
 )
 
-WIRE_VERSION = 11
+WIRE_VERSION = 12
 MAX_FRAME_BYTES = 64 * 1024 * 1024  # 64 MiB; matches Go maxFrameBytes
 _FRAME_HEADER_BYTES = 5  # op(1) + reqID(4); body must be at least this long
 HANDSHAKE_REQ_ID = 0  # wire v11 convention — the broker doesn't echo a reqID pre-handshake

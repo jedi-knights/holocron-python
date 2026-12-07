@@ -33,7 +33,7 @@ def _load_fixtures() -> dict[str, Any]:
     with FIXTURES_PATH.open("rb") as fh:
         data: dict[str, Any] = json.load(fh)
     assert data.get("stable_api_version") == 1, "fixtures pinned to StableAPIVersion=1"
-    assert data.get("wire_version") == 11, "fixtures pinned to WireVersion=11"
+    assert data.get("wire_version") == 12, "fixtures pinned to WireVersion=12"
     assert isinstance(data["entries"], list) and data["entries"], "no fixtures loaded"
     return data
 

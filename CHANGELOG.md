@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Wire protocol bumped to v12.** The SDK's handshake now emits
+  `Version = 12` and the vendored fixture tracks broker v0.104.0.
+  Byte-identical to the Go reference. v12 adds queue (0x1A–0x1E,
+  0x23) and pub/sub (0x1F–0x22) opcodes; neither is surfaced on the
+  client yet — the Python SDK still only speaks the v11-era opcode
+  set, which is unchanged in v12.
+- **Minimum broker bumped to v0.43.0.** That release widened the
+  broker's handshake acceptance to `[v11, v12]`; pre-v0.43 brokers
+  reject a v12 handshake with `VersionMismatchError`.
+
 ## [0.2.0] — 2026-12-05
 
 ### Changed

@@ -1,7 +1,7 @@
 """Byte-level tests for the wire encoder/decoder.
 
 Canonical bytes here mirror the Go encoder in
-github.com/jedi-knights/holocron/proto at WireVersion 11. If a test
+github.com/jedi-knights/holocron/proto at WireVersion 12. If a test
 fails after the broker bumps WireVersion, regenerate fixtures rather
 than relax the assertions.
 """
@@ -121,8 +121,8 @@ class TestFraming:
 
 
 class TestWireVersion:
-    def test_wire_version_is_eleven(self) -> None:
-        assert _wire.WIRE_VERSION == 11
+    def test_wire_version_is_twelve(self) -> None:
+        assert _wire.WIRE_VERSION == 12
 
 
 class TestHandshake:
@@ -133,7 +133,7 @@ class TestHandshake:
             credential=b"",
         )
         # version(1) + kind(1) + bytes-len(4) + bytes(0)
-        assert encoded == bytes.fromhex("0b") + bytes.fromhex("00") + bytes.fromhex("00000000")
+        assert encoded == bytes.fromhex("0c") + bytes.fromhex("00") + bytes.fromhex("00000000")
 
     def test_decode_handshake_response_returns_version_byte(self) -> None:
         assert _wire.decode_handshake_response(bytes([_wire.WIRE_VERSION])) == _wire.WIRE_VERSION
